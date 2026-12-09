@@ -261,6 +261,23 @@ open_firewall_ports() {
   log "Firewall ports opened successfully."
 }
 
+# # Generate the synapse config.json file as new versions will not generate it on-the-fly
+# generate_config_file() {
+#   cat <<EOF > "$1/config.json"
+# {
+#   "default_server_config": {
+#     "m.homeserver": {
+#       "base_url": "http://localhost:$3",
+#       "server_name": "$2"
+#     }
+#   },
+#   "disable_custom_urls": false,
+#   "disable_guests": false,
+#   "brand": "Element"
+# }
+# EOF
+# }
+
 # Generate docker-compose.yaml for Synapse and the selected database backend.
 generate_docker_compose() {
   cat <<EOF > "$1/docker-compose.yaml"
@@ -274,15 +291,10 @@ services:
     container_name: "synapse"
     restart: unless-stopped
     ports:
-      - "$2:8008"
+      - $2:8008
     volumes:
-      - "$1:/data"
-    environment:
-      VIRTUAL_HOST: "$3"
-      VIRTUAL_PORT: "8008"
-      LETSENCRYPT_HOST: "$3"
-      SYNAPSE_SERVER_NAME: "$3"
-      SYNAPSE_REPORT_STATS: "no"
+      - $1:/data
+      # - $1/config.json:/app/config.json:ro
 EOF
 
   if [[ "$4" == "postgresql" ]]; then
@@ -291,14 +303,15 @@ EOF
       - db
   db:
     image: "postgres:17"
-    container_name: "synapse-postgresql"
+    container_name: "synapse-postgresql-17"
     restart: unless-stopped
     environment:
-      POSTGRES_USER: "synapse"
-      POSTGRES_PASSWORD: "synapse"
-      POSTGRES_DB: "synapse"
+      - POSTGRES_USER=synapse
+      - POSTGRES_PASSWORD=synapse
+      - POSTGRES_DB=synapse
+      - POSTGRES_INITDB_ARGS=--encoding='UTF8' --lc-collate='C' --lc-ctype='C'
     volumes:
-      - "$1/postgresql:/var/lib/postgresql/data"
+      - "$1/postgresql:/var/lib/postgresql/17/main/"
 EOF
   fi
 
