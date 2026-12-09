@@ -55,13 +55,38 @@ verify_firewall_installation() {
   fi
 }
 
+# create a custom docker volume for the Synapse image
+# This is required by the image in newer versions, and if you follow the old turtorials
+# (i.e. use directories), you will find the container "exited"
+create_synapse_docker_volume() {
+  # the path must exist
+  log "Creating docker volume for Synapse image..."
+
+  docker volume create \
+  --driver local \
+  --opt type=none \
+  --opt o=bind \
+  --opt device=$1 \
+  synapse-data
+
+  log "Successfully created the volume at path $1."
+}
+
 # generate home-server configuration file
 generate_synapse_config() {
   # TODO: Use mirrors when unable to pull from docker.io (for users in China mainland)
+  # You need to change the first argument if you want to use the old command!
+  # docker run -it --rm \
+  # -v $1:/data \
+  # -e SYNAPSE_SERVER_NAME=$2 \
+  # -e SYNAPSE_REPORT_STATS=no \
+  # matrixdotorg/synapse:latest generate
+
+  # DO NOT CHANGE /data!
   docker run -it --rm \
-  -v $1:/data \
+  --mount type=volume,src=$1,dst=/data \
   -e SYNAPSE_SERVER_NAME=$2 \
-  -e SYNAPSE_REPORT_STATS=yes \
+  -e SYNAPSE_REPORT_STATS=no \
   matrixdotorg/synapse:latest generate
 }
 
@@ -83,22 +108,38 @@ change_directory() {
 # get installation path of synapse
 get_synapse_installation_path() {
   local destination
-  hint "Synapse will be installed to /opt/matrix/synapse_data by default." >&2
-  read -r -p "Please enter the path you wish to install synapse (optional): " destination
+  hint "Synapse will be installed to /opt/matrix/synapse/data by default." >&2
+  hint "In new versions of Synapse image, the use of docker volume is necessary, so it will be created later." >&2
+  read -r -p "Please enter the absolute (full) path you wish to install synapse (optional): " destination
 
   # TODO: Validate input
   # No input, use default installation path instead
   if [[ -z "${destination}" ]]; then
-    destination="/opt/matrix/synapse_data"
+    destination="/opt/matrix/synapse/data"
   fi
 
   echo "$destination"
 }
 
+# get the name of docker volume
+get_docker_volume_name() {
+  local volume_name
+  hint "The script would like to know if you want to use a different name for the docker volume (default: synapse-data)." >&2
+  hint "You can make something up here or skip it if you are unsure, as it is for professional users or developers." >&2
+  read -r -p "Please specify the name of docker volume for Synapse image (optional):" volume_name
+
+  # No input, use default volume name instead
+  if [[ -z "${volume_name}" ]]; then
+    volume_name="synapse-data"
+  fi
+
+  echo "$volume_name"
+}
+
 # get name of synapse server
 get_server_name() {
   local server_name
-  hint "You must specify a name for your server. It should be FQDN (Fully Qualified Domain Name), e.g. synapse.testinst.net" >&2
+  hint "You must specify a name for your server. It should be an FQDN (Fully Qualified Domain Name), e.g. synapse.testinst.net" >&2
   hint "Please note that you cannot change your server name after generating the configuration file. If you want to change it, a regeneration is mandatory." >&2
   read -r -p "Please enter the name of your server: " server_name
 
@@ -282,7 +323,8 @@ open_firewall_ports() {
 
 # Generate docker-compose.yaml for Synapse and the selected database backend.
 generate_docker_compose() {
-  cat <<EOF > "$1/docker-compose.yaml"
+  # TODO: Change placeholder
+  cat <<EOF > "SYNAPSE_PATH_ARGS_PLACEHOLDER/docker-compose.yaml"
 # version: "3.3"
 # Please refer to: https://blog.laoda.de/archives/docker-compose-install-matrix-element
 # Reminder: You might need a translator for reading this site.
@@ -296,11 +338,11 @@ services:
       - $2:8008
     volumes:
       - $1:/data
-      # - $1/config.json:/app/config.json:ro
+      # - SYNAPSE_PATH_ARGS_PLACEHOLDER/config.json:/app/config.json:ro
 EOF
 
   if [[ "$4" == "postgresql" ]]; then
-    cat <<EOF >> "$1/docker-compose.yaml"
+    cat <<EOF >> "SYNAPSE_PATH_ARGS_PLACEHOLDER/docker-compose.yaml"
     depends_on:
       - db
   db:
@@ -313,18 +355,21 @@ EOF
       - POSTGRES_DB=synapse
       - POSTGRES_INITDB_ARGS=--encoding='UTF8' --lc-collate='C' --lc-ctype='C'
     volumes:
-      - "$1/postgresql:/var/lib/postgresql/17/main/"
-EOF
+      - "???:/var/lib/postgresql/17/main/"
+EOF # TODO: Change ??? to an argument when database path setup function complete
   fi
 
-  cat <<'EOF' >> "$1/docker-compose.yaml"
+  cat <<EOF >> "SYNAPSE_PATH_ARGS_PLACEHOLDER/docker-compose.yaml"
   # Element Web is temporarily disabled because its image currently has an issue.
   # element-web:
   #   ports:
-  #     - "$5:80"
+  #     - "ELEMENT_PORT_ARGS_PLACEHOLDER:80"
   #   image: vectorim/element-web
   #   container_name: "element-web"
   #   restart: unless-stopped
+volumes:
+  $1:
+    external: true
 EOF
 }
 
@@ -353,8 +398,10 @@ main() {
   # Generate configuration file for synapse
   synapse_destination="$(get_synapse_installation_path)"
   server_name="$(get_server_name)"
+  synapse_volume_name="$(get_docker_volume_name)"
   change_directory "${synapse_destination}"
-  generate_synapse_config "${synapse_destination}" "${server_name}"
+  create_synapse_docker_volume "${synapse_destination}"
+  generate_synapse_config "${synapse_volume_name}" "${server_name}"
 
   # Additional configuration for synapse
   running_port="$(get_running_port)"
@@ -363,7 +410,7 @@ main() {
   if [[ "${database_type}" == "postgresql" ]]; then
     configure_postgresql "${synapse_destination}"
   fi
-  # change_running_port "${running_port}" "${synapse_destination}"
+
   # element_web_port="$(get_element_web_port)"
   if [[ "${running_port}" == 8448 ]]; then
     fail "Port conflict detected: synapse's federation port (8448) cannot be used as its running port. Please choose another port for synapse."
@@ -374,7 +421,7 @@ main() {
 
   # Generate docker-compose.yaml file for Synapse and the selected database backend.
   log "Generating docker-compose.yaml file for synapse..."
-  generate_docker_compose "${synapse_destination}" "${running_port}" "${server_name}" "${database_type}"
+  generate_docker_compose "${synapse_volume_name}" "${running_port}" "${server_name}" "${database_type}"
   log "Generation complete. Now attempting to start synapse using docker-compose..."
   # Start Synapse using docker-compose.
   start_docker_containers
