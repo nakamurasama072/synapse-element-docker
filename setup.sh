@@ -1,5 +1,7 @@
 #!/bin/bash
 
+set -euo pipefail
+
 # Colored outputs
 log() {
   echo "[INFO] $1"
