@@ -62,12 +62,18 @@ create_synapse_docker_volume() {
   # the path must exist
   log "Creating docker volume for Synapse image..."
 
+  # Delete the existing volume to prevent "file not found" error
+  if docker volume inspect "$2" >/dev/null 2>&1; then
+    warning "Docker volume with the same name detected. Wiping it out..."
+    docker volume rm $2
+  fi
+
   docker volume create \
   --driver local \
   --opt type=none \
   --opt o=bind \
   --opt device=$1 \
-  synapse-data
+  $2
 
   log "Successfully created the volume at path $1."
 }
@@ -141,6 +147,7 @@ get_docker_volume_name() {
   local volume_name
   hint "The script would like to know if you want to use a different name for the docker volume (default: synapse-data)." >&2
   hint "You can make something up here or skip it if you are unsure, as it is for professional users or developers." >&2
+  warning "This will wipe out the volume with the same name you've provided if applicable!" >&2
   read -r -p "Please specify the name of docker volume for Synapse image (optional):" volume_name
 
   # No input, use default volume name instead
@@ -419,7 +426,7 @@ main() {
   server_name="$(get_server_name)"
   synapse_volume_name="$(get_docker_volume_name)"
   change_directory "${synapse_destination}"
-  create_synapse_docker_volume "${synapse_destination}"
+  create_synapse_docker_volume "${synapse_destination}" "${synapse_volume_name}"
   generate_synapse_config "${synapse_volume_name}" "${server_name}"
 
   # Additional configuration for synapse
