@@ -121,6 +121,21 @@ get_synapse_installation_path() {
   echo "$destination"
 }
 
+# get installation path of synapse database (if using postgresql)
+get_postgresql_installation_path() {
+  local db_destination
+  hint "If you would like to use PostgreSQL as the database, you need to specify its image volume path." >&2
+  hint "By default it will be installed to /opt/matrix/synapse/postgresql." >&2
+  read -r -p "Please enter the absolute (full) path you wish to install synapse (optional): " db_destination
+
+  # No input, use default installation path instead
+  if [[ -z "${db_destination}" ]]; then
+    db_destination="/opt/matrix/synapse/postgresql"
+  fi
+
+  echo "$db_destination"
+}
+
 # get the name of docker volume
 get_docker_volume_name() {
   local volume_name
@@ -184,6 +199,10 @@ get_database_type() {
   local database_type
 
   hint "Select the database backend for synapse: sqlite (default) or postgresql." >&2
+  hint "SQLite is lightweight and easy to setup and use, but it cannot handle large amounts of requests by design." >&2
+  hint "In contrast, PostgreSQL is able to process large amount of requests but heavier, costing more resources." >&2
+  hint "If you are testing installation for the first time, use SQLite; however, if you are setting up a instance for your family, then it's better to use PostgreSQL." >&2
+  hint "Do note that you CANNOT change the database after confirmation."
   read -r -p "Please enter the database backend [sqlite/postgresql] (default: sqlite): " database_type
 
   if [[ -z "${database_type}" ]]; then
@@ -355,8 +374,8 @@ EOF
       - POSTGRES_DB=synapse
       - POSTGRES_INITDB_ARGS=--encoding='UTF8' --lc-collate='C' --lc-ctype='C'
     volumes:
-      - "???:/var/lib/postgresql/17/main/"
-EOF # TODO: Change ??? to an argument when database path setup function complete
+      - "$5:/var/lib/postgresql/17/main/"
+EOF
   fi
 
   cat <<EOF >> "SYNAPSE_PATH_ARGS_PLACEHOLDER/docker-compose.yaml"
@@ -408,6 +427,7 @@ main() {
   database_type="$(get_database_type)"
   enable_registration "${synapse_destination}"
   if [[ "${database_type}" == "postgresql" ]]; then
+    postgres_path="$(get_postgresql_installation_path)"
     configure_postgresql "${synapse_destination}"
   fi
 
@@ -421,7 +441,11 @@ main() {
 
   # Generate docker-compose.yaml file for Synapse and the selected database backend.
   log "Generating docker-compose.yaml file for synapse..."
-  generate_docker_compose "${synapse_volume_name}" "${running_port}" "${server_name}" "${database_type}"
+  database_path="${synapse_destination}"
+  if [[ "${database_type}" == "postgresql" ]]; then
+    database_path="${postgres_path}"
+  fi
+  generate_docker_compose "${synapse_volume_name}" "${running_port}" "${server_name}" "${database_type}" "${database_path}"
   log "Generation complete. Now attempting to start synapse using docker-compose..."
   # Start Synapse using docker-compose.
   start_docker_containers
