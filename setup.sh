@@ -343,7 +343,7 @@ open_firewall_ports() {
 # Generate docker-compose.yaml for Synapse and the selected database backend.
 generate_docker_compose() {
   # TODO: Change placeholder
-  cat <<EOF > "SYNAPSE_PATH_ARGS_PLACEHOLDER/docker-compose.yaml"
+  cat <<EOF > "$6/docker-compose.yaml"
 # version: "3.3"
 # Please refer to: https://blog.laoda.de/archives/docker-compose-install-matrix-element
 # Reminder: You might need a translator for reading this site.
@@ -357,11 +357,11 @@ services:
       - $2:8008
     volumes:
       - $1:/data
-      # - SYNAPSE_PATH_ARGS_PLACEHOLDER/config.json:/app/config.json:ro
+      # - $6/config.json:/app/config.json:ro
 EOF
 
   if [[ "$4" == "postgresql" ]]; then
-    cat <<EOF >> "SYNAPSE_PATH_ARGS_PLACEHOLDER/docker-compose.yaml"
+    cat <<EOF >> "$6/docker-compose.yaml"
     depends_on:
       - db
   db:
@@ -378,7 +378,7 @@ EOF
 EOF
   fi
 
-  cat <<EOF >> "SYNAPSE_PATH_ARGS_PLACEHOLDER/docker-compose.yaml"
+  cat <<EOF >> "$6/docker-compose.yaml"
   # Element Web is temporarily disabled because its image currently has an issue.
   # element-web:
   #   ports:
@@ -445,7 +445,7 @@ main() {
   if [[ "${database_type}" == "postgresql" ]]; then
     database_path="${postgres_path}"
   fi
-  generate_docker_compose "${synapse_volume_name}" "${running_port}" "${server_name}" "${database_type}" "${database_path}"
+  generate_docker_compose "${synapse_volume_name}" "${running_port}" "${server_name}" "${database_type}" "${database_path}" "${synapse_destination}"
   log "Generation complete. Now attempting to start synapse using docker-compose..."
   # Start Synapse using docker-compose.
   start_docker_containers
